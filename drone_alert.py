@@ -72,7 +72,8 @@ async def main():
         while True:
             try:
                 async with s.get("https://t.me/s/radar_moscoww",
-                                 params={"before": _last_id} if _last_id else {},
+                                 params={"_": int(time.time())},
+                                 headers={"Cache-Control": "no-cache", "Pragma": "no-cache"},
                                  timeout=aiohttp.ClientTimeout(total=15)) as resp:
                     if resp.status != 200:
                         logger.warning(f"HTTP {resp.status}")
