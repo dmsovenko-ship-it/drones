@@ -81,33 +81,23 @@ async def main():
                         continue
                     html = await resp.text()
 
-                # Ищем блоки сообщений: <div class="tgme_widget_message_wrap"> ... </div>
-                blocks = re.findall(
-                    r'<div class="tgme_widget_message_wrap[^"]*">(.*?)</div>\s*<div class="tgme_widget_message_wrap',
+                # Ищем сообщения: <div class="tgme_widget_message_wrap" data-post="...">...</div>
+                messages = re.findall(
+                    r'<div class="tgme_widget_message_wrap[^"]*"\s*data-post="[^/]+/(\d+)"[^>]*>'
+                    r'(.*?)</div>\s*(?=<div class="tgme_widget_message_wrap|\Z)',
                     html, re.DOTALL
                 )
-                if not blocks:
-                    # Первый блок до закрытия
-                    m = re.search(
-                        r'<div class="tgme_widget_message_wrap[^"]*">(.*?)(?=<div class="tgme_widget_message_wrap|\Z)',
-                        html, re.DOTALL
-                    )
-                    if m:
-                        blocks = [m.group(1)]
-                    else:
-                        await asyncio.sleep(POLL_INTERVAL)
-                        continue
 
-                # Берём первые 5 сообщений
+                if not messages:
+                    await asyncio.sleep(POLL_INTERVAL)
+                    continue
+
                 new_found = 0
-                for block in blocks[:5]:
-                    # msg_id из data-post
-                    id_m = re.search(r'data-post="[^/]+/(\d+)"', block)
-                    msg_id = int(id_m.group(1)) if id_m else 0
+                for msg_id_str, block in messages[:5]:
+                    msg_id = int(msg_id_str)
                     if msg_id <= _last_id:
                         continue
 
-                    # Текст сообщения
                     text_m = re.search(
                         r'<div class="tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>',
                         block, re.DOTALL
@@ -123,21 +113,19 @@ async def main():
                     text_lower = text.lower()
                     new_found += 1
 
-                    # Отбой
                     if any(w in text_lower for w in CANCEL) and ("бпла" in text_lower or "опасност" in text_lower):
                         logger.info(f"ОТБОЙ: {text[:200]}")
                         await send_alert(f"🟢 ОТБОЙ БПЛА\n\n{text}")
 
-                    # Район
                     elif any(a in text_lower for a in AREAS):
                         logger.info(f"⚠️ БПЛА: {text[:200]}")
                         await send_alert(f"🔴 ОПАСНОСТЬ БПЛА\n\n{text}")
 
-                if blocks:
-                    id_m = re.search(r'data-post="[^/]+/(\d+)"', blocks[0])
-                    _last_id = max(_last_id, int(id_m.group(1)) if id_m else 0)
+                # Обновляем _last_id из самого нового сообщения
+                if messages:
+                    _last_id = max(_last_id, max(int(m[0]) for m in messages))
 
-                logger.debug(f"Проверено: {len(blocks)} блоков, новых: {new_found}, last_id={_last_id}")
+                logger.debug(f"Проверено: {len(messages)} сообщений, новых: {new_found}, last_id={_last_id}")
 
             except Exception as e:
                 logger.error(f"Poll error: {type(e).__name__}: {e}\n{traceback.format_exc()[:500]}")
